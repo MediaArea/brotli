@@ -91,7 +91,12 @@ jobs:
       shell: 'bash'
       run: |
         set -x
-        unzip -q vcpkg.zip
+        # unzip is not in all the runner images: tar of Windows instead
+        if command -v unzip >/dev/null ; then
+          unzip -q vcpkg.zip
+        else
+          "${SYSTEMROOT}/System32/tar.exe" -xf vcpkg.zip
+        fi
         rm -rf ${VCPKG_ROOT}
         mv vcpkg-${VCPKG_VERSION} ${VCPKG_ROOT}
         ${VCPKG_ROOT}/bootstrap-vcpkg.sh

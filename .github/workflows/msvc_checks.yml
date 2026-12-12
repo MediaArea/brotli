@@ -1,0 +1,106 @@
+# Workflow for building the MSVC projects (Project/MSVC2026) of the decoder under Windows
+
+name: MSVC
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+# A new push cancels the run of the previous one on the same branch or pull request, except on master
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+
+  Windows:
+    strategy:
+      matrix:
+        architecture: [Win32, x64, ARM64, ARM64EC]
+      fail-fast: false
+    name: Windows (${{ matrix.architecture }})
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Add msbuild to PATH
+        uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: x64
+      - name: Build
+        run: MSBuild.exe -p:Configuration=Release -p:Platform=${{ matrix.architecture }} Project/MSVC2026/brotli.slnx -verbosity:quiet -warnaserror
+
+  # Functions of the UWP API, not in a solution: files of the UWP project (brotliuwp, MSVC2026) compiled as for an application, static library
+  # as for an application (only the objects used), test program decoding the test data with it
+  UWP:
+    name: UWP (x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Test program
+        run: |
+          cat > decode_check.c << 'EOF'
+          /* Decodes the file given first and compares the result with the file given second */
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include <brotli/decode.h>
+          int main(int argc, char* argv[]) {
+            if (argc != 3) return 2;
+            FILE* In = fopen(argv[1], "rb");
+            FILE* Ref = fopen(argv[2], "rb");
+            if (!In || !Ref) { printf("FAIL: %s: can not open\n", argv[1]); return 1; }
+            BrotliDecoderState* State = BrotliDecoderCreateInstance(NULL, NULL, NULL);
+            static uint8_t InBuffer[65536], OutBuffer[65536], RefBuffer[65536];
+            size_t AvailableIn = 0, AvailableOut = sizeof(OutBuffer);
+            const uint8_t* NextIn = InBuffer;
+            uint8_t* NextOut = OutBuffer;
+            BrotliDecoderResult Result = BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT;
+            int Ok = 1;
+            for (;;) {
+              if (Result == BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT) {
+                if (feof(In)) { Ok = 0; break; } /* Truncated stream */
+                AvailableIn = fread(InBuffer, 1, sizeof(InBuffer), In);
+                NextIn = InBuffer;
+              }
+              Result = BrotliDecoderDecompressStream(State, &AvailableIn, &NextIn, &AvailableOut, &NextOut, NULL);
+              size_t Size = (size_t)(NextOut - OutBuffer);
+              if (Size && (fread(RefBuffer, 1, Size, Ref) != Size || memcmp(OutBuffer, RefBuffer, Size))) { Ok = 0; break; }
+              AvailableOut = sizeof(OutBuffer);
+              NextOut = OutBuffer;
+              if (Result == BROTLI_DECODER_RESULT_ERROR) { Ok = 0; break; }
+              if (Result == BROTLI_DECODER_RESULT_SUCCESS) {
+                if (AvailableIn || fgetc(In) != EOF || fgetc(Ref) != EOF) Ok = 0; /* Data after the stream, or missing output */
+                break;
+              }
+            }
+            BrotliDecoderDestroyInstance(State);
+            printf("%s: %s\n", Ok ? "OK" : "FAIL", argv[1]);
+            return Ok ? 0 : 1;
+          }
+          EOF
+      - name: Compile
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" x64
+          set Flags=/DWINAPI_FAMILY=WINAPI_FAMILY_APP /D__WRL_NO_DEFAULT_LIB__ /D_CRT_SECURE_NO_WARNINGS /W3 /WX /O2 /Ic\include
+          mkdir build_uwp
+          powershell -NoProfile -Command "([xml](Get-Content 'Project\MSVC2026\brotliuwp.vcxproj')).Project.ItemGroup.ClCompile.Include | ForEach-Object { Join-Path 'Project\MSVC2026' $_ }" > build_uwp\files.txt || exit /b 1
+          for /f "usebackq delims=" %%f in ("build_uwp\files.txt") do (
+            cl /nologo /c %Flags% /Fobuild_uwp\ "%%f" || exit /b 1
+          )
+          lib /nologo /out:build_uwp\brotliuwp.lib build_uwp\*.obj || exit /b 1
+          cl /nologo %Flags% /Fobuild_uwp\decode_check.obj /Febuild_uwp\decode_check.exe decode_check.c build_uwp\brotliuwp.lib || exit /b 1
+      - name: Check
+        run: |
+          # Each compressed file of the test data (also the variants .compressed.NN) against its original
+          Status=0
+          for File in tests/testdata/*.compressed* ; do
+            build_uwp/decode_check.exe "${File}" "${File%.compressed*}" || Status=1
+          done
+          exit ${Status}
