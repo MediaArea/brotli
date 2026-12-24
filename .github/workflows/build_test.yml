@@ -88,17 +88,18 @@ jobs:
             c_flags: -march=armv7-a -mfloat-abi=hard -mfpu=neon
             extra_apt_pkgs: gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user
 
-          - name: cmake-osx:clang
-            build_system: cmake
-            c_compiler: clang
-            cxx_compiler: clang++
-            os: macos-latest
+          # macOS jobs disabled: not enough macOS runners at GitHub (uncomment for enabling them again)
+          # - name: cmake-osx:clang
+          #   build_system: cmake
+          #   c_compiler: clang
+          #   cxx_compiler: clang++
+          #   os: macos-latest
 
-          - name: cmake-osx:gcc
-            build_system: cmake
-            c_compiler: gcc
-            cxx_compiler: g++
-            os: macos-latest
+          # - name: cmake-osx:gcc
+          #   build_system: cmake
+          #   c_compiler: gcc
+          #   cxx_compiler: g++
+          #   os: macos-latest
 
           - name: cmake-win64:msvc-rel
             build_system: cmake
@@ -147,25 +148,26 @@ jobs:
             build_system: bazel
             bazel_project: research
 
-          - name: bazel-osx:root
-            build_system: bazel
-            bazel_project: .
-            os: macos-latest
+          # macOS jobs disabled: not enough macOS runners at GitHub (uncomment for enabling them again)
+          # - name: bazel-osx:root
+          #   build_system: bazel
+          #   bazel_project: .
+          #   os: macos-latest
 
-          - name: bazel-osx:go
-            build_system: bazel
-            bazel_project: go
-            os: macos-latest
+          # - name: bazel-osx:go
+          #   build_system: bazel
+          #   bazel_project: go
+          #   os: macos-latest
 
-          - name: bazel-osx:java
-            build_system: bazel
-            bazel_project: java
-            os: macos-latest
+          # - name: bazel-osx:java
+          #   build_system: bazel
+          #   bazel_project: java
+          #   os: macos-latest
 
-          - name: bazel-osx:research
-            build_system: bazel
-            bazel_project: research
-            os: macos-latest
+          # - name: bazel-osx:research
+          #   build_system: bazel
+          #   bazel_project: research
+          #   os: macos-latest
 
           - name: bazel-win:root
             build_system: bazel
